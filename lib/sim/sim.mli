@@ -96,8 +96,11 @@ module Flow : sig
   val fundamental : t -> float
 end
 
+val event_csv_header : string
+val trade_csv_header : string
+
 (** CSV: [time_us,id,kind,side,price_ticks,qty]. One line per event. *)
 val event_to_csv : event -> string
 
-(** CSV: [time_us,taker,maker,side,price_ticks,qty]. One line per trade. *)
+(** CSV: [time_us,taker,maker,taker_side,price_ticks,qty]. One line per trade. *)
 val trade_to_csv : time_us:int -> Book.trade -> string

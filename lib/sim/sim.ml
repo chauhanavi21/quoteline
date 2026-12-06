@@ -218,6 +218,9 @@ let run cfg =
   loop Book.empty []
 ;;
 
+let event_csv_header = "time_us,id,kind,side,price_ticks,qty"
+let trade_csv_header = "time_us,taker,maker,taker_side,price_ticks,qty"
+
 let event_to_csv e =
   let kind, side, price, qty =
     match e.action with
