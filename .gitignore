@@ -5,6 +5,7 @@ _opam/
 __pycache__/
 .ipynb_checkpoints/
 research/out/
+/out/
 *.log
 
 web/data/

@@ -1,8 +1,8 @@
 # Quoteline
 
-A limit order book, a market-making lab, an options pricer with a fitted
-volatility surface, a delta-hedging simulator and an ETF arbitrage engine,
-written in OCaml, with a browser view of the results.
+An OCaml limit order book and market simulation lab. Replay recorded order
+events, verify each execution, and inspect the final book. The lab also
+includes market-making, options hedging and ETF arbitrage experiments.
 
 Everything runs on **simulated data**. This is an engineering and research
 project; it makes no claim about real-market profit.
@@ -32,6 +32,7 @@ video (not committed; it is a few MB).
 | Part | What it does | Where |
 |---|---|---|
 | Order book | Price-time priority matching, limit / market / IOC / cancel, trades at the resting price | `lib/book` |
+| Event replay | Stream saved events through the matching engine, check trades in order, and report the first divergent row | `lib/replay` |
 | Simulator | Seeded event stream with a hidden fundamental price, informed traders and per-order lifetimes. Same seed, same bytes | `lib/sim` |
 | Market maker | Avellaneda-Stoikov quoting, post-only, inventory limits; PnL split into spread / adverse selection / inventory | `lib/mm` |
 | Options | Black-Scholes and Greeks, implied vol, SVI surface fit with a butterfly-arbitrage check, delta hedging | `lib/options` |
@@ -43,6 +44,40 @@ video (not committed; it is a few MB).
 Prices are integer ticks and quantities are non-negative by construction
 (abstract `Price.t` and `Qty.t`), so the engine never touches floating point and
 a negative size cannot be represented.
+
+## Replay a saved session
+
+After [installing the build dependencies](#build-and-run), generate a session
+and verify it through the CLI.
+
+```sh
+dune exec quoteline -- run-sim --seed 42 --events 20000 --out out
+dune exec quoteline -- replay out/events.csv --verify out/trades.csv
+```
+
+```text
+Replayed 20000 events, 3315 trades, 191 resting orders
+Best bid 160 lots at 9983 ticks
+Best ask 52 lots at 9986 ticks
+Verified all trades against out/trades.csv
+```
+
+`replay` starts with an empty book and uses the file's row order to break ties
+between equal timestamps. It holds the current book and one event's executions
+in memory. Omit `--verify` to reconstruct the book from events alone.
+
+With `--verify`, each execution is checked in order against the recorded trade
+CSV. A changed or missing trade reports both the event and trade line numbers.
+An extra trade reports the first leftover row. For example, deleting the last
+trade from the seed-42 log fails with exit code `1` and this diagnostic.
+
+```text
+replay: events line 19996, trades line 3316: recorded end of file, replayed "20141145,10953,10828,BUY,9986,1"
+```
+
+The input format is the unquoted CSV from `run-sim`. Replay accepts LF and CRLF
+line endings and rejects malformed events and timestamps that go backwards.
+Prices are signed integer ticks and order sizes must be positive.
 
 ## Results, and how each was checked
 
@@ -63,8 +98,8 @@ the Linux runner.
 `research/reference_book.py` is a deliberately naive order book (plain lists,
 linear scans) written with no shared code. Replaying the simulator's 20,000
 events through it produces **exactly the same 3,315 trades** as the OCaml
-engine: same takers, makers, prices and quantities, in the same order. The book
-is never crossed at any step.
+engine, including timestamps, takers, makers, sides, prices, quantities, and
+execution order. The book is never crossed at any step.
 
 The checker can fail: corrupting the expected trades by one tick, one lot, a
 swap or a deletion is caught at exactly the corrupted index every time.
@@ -207,15 +242,15 @@ figures are single-threaded and say nothing about network or disk latency.
 
 ## Testing
 
-73 test cases (`dune runtest`): expect tests with hand-checked values, randomised
-property tests (the book is never crossed, traded volume is conserved, replaying
-is deterministic), and statistical tests (hedging error scaling, the gamma-PnL formula,
-sampler moments, VaR/ES against the normal closed form).
+`dune runtest` covers hand-checked matching scenarios, randomized book
+invariants, statistical checks, and replay of saved events. Replay tests cover
+FIFO at equal timestamps, malformed input, engine errors and the first changed,
+missing or extra trade. CI also verifies the 20,000-event run and checks that
+removing its final trade fails at the expected position in the log.
 
-Each test was also **mutation-checked**: I broke the code it covers on purpose
-and confirmed the test failed. That caught real gaps. The first SVI arbitrage
-test passed even with the density formula's sign flipped, so I added a
-hand-computed case that does catch it.
+The original engine and research tests were mutation-checked. The first SVI
+arbitrage test passed with the density formula's sign flipped, so a hand-computed
+case now covers that sign.
 
 ## Things I got wrong along the way
 
