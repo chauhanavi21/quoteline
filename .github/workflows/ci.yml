@@ -39,6 +39,17 @@ jobs:
           opam exec -- dune exec quoteline -- run-sim --seed 42 --events 20000 --out out
           python3 -I research/reference_book.py out/events.csv out/trades.csv
 
+      - name: Verify recorded trades and detect a truncated log
+        run: |
+          opam exec -- dune exec quoteline -- replay out/events.csv --verify out/trades.csv
+          head -n -1 out/trades.csv > out/truncated-trades.csv
+          if opam exec -- dune exec quoteline -- replay out/events.csv --verify out/truncated-trades.csv 2> out/replay-error.log; then
+            echo 'Replay accepted a truncated trade log'
+            exit 1
+          fi
+          final_trade_line=$(wc -l < out/trades.csv)
+          grep -E "events line [0-9]+, trades line ${final_trade_line}: recorded end of file" out/replay-error.log
+
       - name: Cross-check option pricing against Monte Carlo
         run: python3 -I research/mc_options.py
 

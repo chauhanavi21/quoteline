@@ -30,7 +30,8 @@ val empty : t
     remainder joins the book; otherwise it is discarded (IOC semantics).
     Trades are returned in execution order.
 
-    @raise Invalid_argument if [order.id] is already resting in the book. *)
+    @raise Invalid_argument if [order.id] is already resting in the book or
+    the resting remainder would overflow the quantity at its price level. *)
 val add : t -> order -> rest:bool -> t * trade list
 
 (** Remove a resting order. [None] if the id is not in the book. *)
@@ -44,7 +45,9 @@ val best_ask : t -> (Price.t * Qty.t) option
     either side is empty. *)
 val mid : t -> float option
 
-(** Total resting quantity on one side. *)
+(** Total resting quantity on one side.
+
+    @raise Invalid_argument if the sum across levels exceeds the range of [Qty.t]. *)
 val total_qty : t -> Side.t -> Qty.t
 
 (** Number of resting orders. *)

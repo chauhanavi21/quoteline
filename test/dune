@@ -1,6 +1,6 @@
 (library
  (name quoteline_tests)
- (libraries core_types book)
+ (libraries core_types book replay)
  (inline_tests)
  (preprocess
   (pps ppx_expect ppx_inline_test)))

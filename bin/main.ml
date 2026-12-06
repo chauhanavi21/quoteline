@@ -1,10 +1,11 @@
 (* quoteline CLI.
 
      quoteline run-sim [--seed N] [--events N] [--out DIR]
+     quoteline replay EVENTS.csv [--verify TRADES.csv]
      quoteline export  [--seed N] [--events N] [--out DIR]
 
-   [run-sim] writes DIR/events.csv and DIR/trades.csv. [export] writes the JSON
-   data files the UI reads. Same seed, same bytes. *)
+   [run-sim] writes DIR/events.csv and DIR/trades.csv. [replay] reads the saved
+   event log. [export] writes the JSON data files the UI reads. *)
 
 open Core_types
 module J = Export.Json
@@ -12,6 +13,7 @@ module J = Export.Json
 let usage () =
   prerr_endline
     "usage: quoteline run-sim [--seed N] [--events N] [--out DIR]\n\
+    \       quoteline replay EVENTS.csv [--verify TRADES.csv]\n\
     \       quoteline export  [--seed N] [--events N] [--out DIR]";
   exit 2
 ;;
@@ -53,7 +55,7 @@ let run_sim args =
   let lines ls = String.concat "" (List.map (fun l -> l ^ "\n") ls) in
   write_file
     (Filename.concat a.out "events.csv")
-    ("time_us,id,kind,side,price_ticks,qty\n"
+    (Sim.event_csv_header ^ "\n"
      ^ lines (List.map (fun (s : Sim.step) -> Sim.event_to_csv s.event) steps));
   let trade_lines =
     List.concat_map
@@ -62,13 +64,51 @@ let run_sim args =
   in
   write_file
     (Filename.concat a.out "trades.csv")
-    ("time_us,taker,maker,taker_side,price_ticks,qty\n" ^ lines trade_lines);
+    (Sim.trade_csv_header ^ "\n" ^ lines trade_lines);
   Printf.printf
     "seed=%d events=%d trades=%d -> %s\n"
     a.seed
     (List.length steps)
     (List.length trade_lines)
     a.out
+;;
+
+let replay args =
+  let events_path, trades_path =
+    match args with
+    | [ events ] -> events, None
+    | [ events; "--verify"; trades ] -> events, Some trades
+    | _ -> usage ()
+  in
+  let fail message =
+    prerr_endline ("replay: " ^ message);
+    exit 1
+  in
+  let result =
+    try
+      In_channel.with_open_bin events_path (fun events ->
+        match trades_path with
+        | None -> Replay.run ~events ~trades:None
+        | Some path ->
+          In_channel.with_open_bin path (fun trades -> Replay.run ~events ~trades:(Some trades)))
+    with Sys_error message -> fail message
+  in
+  match result with
+  | Error error -> fail (Replay.error_message error)
+  | Ok { events; trades; book } ->
+    let show_level = function
+      | None -> "empty"
+      | Some (price, qty) ->
+        Printf.sprintf "%s lots at %d ticks" (Qty.to_string qty) (Price.to_ticks price)
+    in
+    Printf.printf
+      "Replayed %d events, %d trades, %d resting orders\nBest bid %s\nBest ask %s\n"
+      events
+      trades
+      (Book.order_count book)
+      (show_level (Book.best_bid book))
+      (show_level (Book.best_ask book));
+    Option.iter (fun path -> Printf.printf "Verified all trades against %s\n" path) trades_path
 ;;
 
 (* ---- export helpers ---- *)
@@ -681,6 +721,7 @@ let export args =
 let () =
   match Array.to_list Sys.argv with
   | _ :: "run-sim" :: args -> run_sim args
+  | _ :: "replay" :: args -> replay args
   | _ :: "export" :: args -> export args
   | _ -> usage ()
 ;;

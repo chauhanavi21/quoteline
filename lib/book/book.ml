@@ -27,14 +27,14 @@ module SMap = Map.Make (Int)
 module Level = struct
   type t =
     { orders : order SMap.t
-    ; total : int
+    ; total : Qty.t
     }
 
-  let empty = { orders = SMap.empty; total = 0 }
+  let empty = { orders = SMap.empty; total = Qty.zero }
   let is_empty t = SMap.is_empty t.orders
 
   let add t ~seq (o : order) =
-    { orders = SMap.add seq o t.orders; total = t.total + Qty.to_int o.qty }
+    { orders = SMap.add seq o t.orders; total = Qty.add t.total o.qty }
   ;;
 
   let oldest t = SMap.min_binding_opt t.orders
@@ -45,18 +45,18 @@ module Level = struct
     | None -> invalid_arg "Book.Level.replace: unknown sequence number"
     | Some old ->
       { orders = SMap.add seq o t.orders
-      ; total = t.total - Qty.to_int old.qty + Qty.to_int o.qty
+      ; total = Qty.add (Qty.sub t.total old.qty) o.qty
       }
   ;;
 
   let remove t ~seq =
     match SMap.find_opt seq t.orders with
     | None -> t
-    | Some o -> { orders = SMap.remove seq t.orders; total = t.total - Qty.to_int o.qty }
+    | Some o -> { orders = SMap.remove seq t.orders; total = Qty.sub t.total o.qty }
   ;;
 
   let find t ~seq = SMap.find_opt seq t.orders
-  let total_qty t = Qty.of_int t.total
+  let total_qty t = t.total
   let to_list t = List.map snd (SMap.bindings t.orders)
 end
 
@@ -187,7 +187,9 @@ let best_ask t = best Side.Sell t
 let mid t =
   match best_bid t, best_ask t with
   | Some (b, _), Some (a, _) ->
-    Some (float_of_int (Price.to_ticks b + Price.to_ticks a) /. 2.)
+    let bid = Int64.of_int (Price.to_ticks b) in
+    let ask = Int64.of_int (Price.to_ticks a) in
+    Some (Int64.to_float (Int64.add bid ask) /. 2.)
   | _ -> None
 ;;
 
@@ -229,9 +231,9 @@ let check_invariants t =
       (fun _ level acc ->
         let* () = acc in
         let recomputed =
-          List.fold_left (fun a (o : order) -> a + Qty.to_int o.qty) 0 (Level.to_list level)
+          List.fold_left (fun total (o : order) -> Qty.add total o.qty) Qty.zero (Level.to_list level)
         in
-        if recomputed <> Qty.to_int (Level.total_qty level)
+        if not (Qty.equal recomputed (Level.total_qty level))
         then Error "cached level total disagrees with its orders"
         else Ok ())
       (side_map t side)
