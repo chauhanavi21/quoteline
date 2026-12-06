@@ -117,6 +117,30 @@ let%expect_test "duplicate order id is rejected" =
   [%expect {| Book.add: duplicate order id 1 |}]
 ;;
 
+let%test "level overflow rejects the order and leaves the original book intact" =
+  let book = fst (Book.add Book.empty (order 1 Buy 99 max_int) ~rest:true) in
+  let rejected =
+    match Book.add book (order 2 Buy 99 1) ~rest:true with
+    | _ -> false
+    | exception Invalid_argument _ -> true
+  in
+  rejected
+  && Book.best_bid book = Some (px 99, q max_int)
+  && Book.order_count book = 1
+  && Book.check_invariants book = Ok ()
+;;
+
+let%test "midpoint is within the spread even at integer price bounds" =
+  let mid bid ask =
+    let book = fst (Book.add Book.empty (order 1 Buy bid 1) ~rest:true) in
+    let book = fst (Book.add book (order 2 Sell ask 1) ~rest:true) in
+    Book.mid book
+  in
+  mid min_int (min_int + 2) = Some (float_of_int (min_int + 1))
+  && mid (max_int - 2) max_int = Some (float_of_int (max_int - 1))
+  && mid min_int max_int = Some (-0.5)
+;;
+
 (* Randomised property: after any sequence of adds and cancels the structural
    invariants hold, traded quantity is conserved, and trades only happen at
    prices that cross the taker's limit. Uses a fixed-seed PRNG so failures

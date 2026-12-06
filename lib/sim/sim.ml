@@ -79,7 +79,7 @@ let apply book event =
   | Limit { side; price; qty } -> Book.add book { id = event.id; side; price; qty } ~rest:true
   | Market { side; qty } ->
     (* A market order is an IOC order priced through the whole book. *)
-    let limit = match side with Side.Buy -> max_int / 2 | Side.Sell -> 0 in
+    let limit = match side with Side.Buy -> max_int | Side.Sell -> min_int in
     Book.add book { id = event.id; side; price = Price.of_ticks limit; qty } ~rest:false
 ;;
 
@@ -238,6 +238,23 @@ let trade_to_csv ~time_us (t : Book.trade) =
     (Side.to_string t.taker_side)
     (Price.to_ticks t.price)
     (Qty.to_string t.qty)
+;;
+
+let%test "market orders can trade at both integer price bounds" =
+  let fill ~taker_side ~price =
+    let qty = Qty.of_int 1 in
+    let maker = Order_id.of_int 1 in
+    let taker = Order_id.of_int 2 in
+    let price = Price.of_ticks price in
+    let order : Book.order = { id = maker; side = Side.opposite taker_side; qty; price } in
+    let book, _ = Book.add Book.empty order ~rest:true in
+    let book, trades =
+      apply book { time_us = 0; id = taker; action = Market { side = taker_side; qty } }
+    in
+    Book.order_count book = 0
+    && trades = [ { Book.taker; maker; taker_side; price; qty } ]
+  in
+  fill ~taker_side:Side.Buy ~price:max_int && fill ~taker_side:Side.Sell ~price:min_int
 ;;
 
 let%test "same seed gives identical event logs" =
